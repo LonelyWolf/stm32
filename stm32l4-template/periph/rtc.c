@@ -83,6 +83,13 @@ ErrorStatus RTC_EnterInitMode(void) {
 // note: access to the backup domain must be enabled
 ErrorStatus RTC_Init(uint32_t asynch, uint32_t synch) {
 	ErrorStatus result;
+	uint32_t prer = ((asynch << RTC_PRER_PREDIV_A_Pos) & RTC_PRER_PREDIV_A) | (synch & RTC_PRER_PREDIV_S);
+
+	// Leave a running RTC alone if it is already configured this way (after a reset):
+	// the initialization mode would restart the prescalers and lose up to a second
+	if ((RTC->ISR & RTC_ISR_INITS) && (RTC->PRER == prer) && !(RTC->CR & RTC_CR_FMT)) {
+		return SUCCESS;
+	}
 
 	// Disable the write protection for RTC registers and enter RTC initialization mode
 	RTC_WriteProtectionDisable();
@@ -92,7 +99,7 @@ ErrorStatus RTC_Init(uint32_t asynch, uint32_t synch) {
 		RTC->CR &= ~RTC_CR_FMT;
 
 		// Configure synchronous and asynchronous prescalers
-		RTC->PRER = ((asynch << RTC_PRER_PREDIV_A_Pos) & RTC_PRER_PREDIV_A) | (synch & RTC_PRER_PREDIV_S);
+		RTC->PRER = prer;
 
 		// Exit RTC initialization mode
 		RTC_ExitInitMode();
@@ -291,6 +298,30 @@ void RTC_BypassShadowConfig(FunctionalState NewState) {
 
 	// Enable the write protection for RTC registers
 	RTC_WriteProtectionEnable();
+}
+
+// Configure the RTC smooth digital calibration
+// input:
+//   calr - RTC_CALR value: CALM in bits [8:0] masks that many RTCCLK pulses every 2^20,
+//          CALP in bit 15 adds 512 pulses; the 32-second calibration cycle is used
+// return: SUCCESS if written, ERROR if a previous calibration is still pending
+// note: access to the RTC registers must be enabled (bit DBP set in PWR_CR register)
+ErrorStatus RTC_SetCalibration(uint32_t calr) {
+	volatile uint32_t wait = RTC_CalcDelay(RTC_TIMEOUT);
+
+	// Disable the write protection for RTC registers
+	RTC_WriteProtectionDisable();
+
+	// Wait until a previous calibration has been applied
+	while ((RTC->ISR & RTC_ISR_RECALPF) && --wait);
+	if (wait) {
+		RTC->CALR = calr & (RTC_CALR_CALP | RTC_CALR_CALM);
+	}
+
+	// Enable the write protection for RTC registers
+	RTC_WriteProtectionEnable();
+
+	return (wait) ? SUCCESS : ERROR;
 }
 
 // Set date and time from RTC_Date and RTC_Time structures

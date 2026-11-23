@@ -121,40 +121,28 @@ typedef struct {
 // Public macros/functions
 
 // Enable the write protection for RTC registers
-__STATIC_INLINE void RTC_WriteProtectionEnable(void) {
-	RTC->WPR = (uint8_t)0xFFU;
-}
+#define RTC_WriteProtectionEnable(void) RTC->WPR = (uint8_t)0xFFU
 
 // Disable the write protection for RTC registers
-__STATIC_INLINE void RTC_WriteProtectionDisable(void) {
-	RTC->WPR = (uint8_t)0xCAU;
-	RTC->WPR = (uint8_t)0x53U;
-}
+#define RTC_WriteProtectionDisable(void) do { \
+	RTC->WPR = (uint8_t)0xCAU; \
+	RTC->WPR = (uint8_t)0x53U; \
+} while (0)
 
 // Disable the RTC initialization mode
-__STATIC_INLINE void RTC_ExitInitMode(void) {
-	RTC->ISR &= ~RTC_ISR_INIT;
-}
+#define RTC_ExitInitMode(void) RTC->ISR &= ~RTC_ISR_INIT
 
 #if (RTC_USE_WAKEUP)
 // Clear the RTC wakeup timer flag (WUTF)
-__STATIC_INLINE void RTC_ClearWUTF(void) {
-	RTC->ISR = ~((RTC_ISR_WUTF | RTC_ISR_INIT) & 0x0000FFFFU) | (RTC->ISR & RTC_ISR_INIT);
-}
+#define RTC_ClearWUTF(void) RTC->ISR = ~((RTC_ISR_WUTF | RTC_ISR_INIT) & 0x0000FFFFU) | (RTC->ISR & RTC_ISR_INIT)
 #endif // RTC_USE_WAKEUP
 
 #if (RTC_USE_ALARMS)
 // Clear the RTC alarm A flag
-__STATIC_INLINE void RTC_ClearALRAF(void) {
-	RTC->ISR = ~((RTC_ISR_ALRAF | RTC_ISR_INIT) & 0x0000FFFFU) | (RTC->ISR & RTC_ISR_INIT);
-}
-
+#define RTC_ClearALRAF(void) RTC->ISR = ~((RTC_ISR_ALRAF | RTC_ISR_INIT) & 0x0000FFFFU) | (RTC->ISR & RTC_ISR_INIT)
 // Clear the RTC alarm B flag
-__STATIC_INLINE void RTC_ClearALRBF(void) {
-	RTC->ISR = ~((RTC_ISR_ALRBF | RTC_ISR_INIT) & 0x0000FFFFU) | (RTC->ISR & RTC_ISR_INIT);
-}
+#define RTC_ClearALRBF(void) RTC->ISR = ~((RTC_ISR_ALRBF | RTC_ISR_INIT) & 0x0000FFFFU) | (RTC->ISR & RTC_ISR_INIT)
 #endif // RTC_USE_ALARMS
-
 
 // Function prototypes
 ErrorStatus RTC_WaitForSynchro(void);
@@ -173,6 +161,7 @@ ErrorStatus RTC_AlarmSet(uint32_t Alarm, FunctionalState NewState);
 
 void RTC_ITConfig(uint32_t IT, FunctionalState NewState);
 void RTC_BypassShadowConfig(FunctionalState NewState);
+ErrorStatus RTC_SetCalibration(uint32_t calr);
 
 ErrorStatus RTC_SetDateTime(RTC_TimeTypeDef *time, RTC_DateTypeDef *date);
 void RTC_GetDateTime(RTC_TimeTypeDef *time, RTC_DateTypeDef *date);
