@@ -68,7 +68,7 @@ int main(void) {
 	UART_SendStr("mmHg)\n");
 
 	rp += 2559;
-	p_mmHg_f = modff(rp * 0.0075006375541921, &p_mmHg_i);
+	p_mmHg_f = modff(rp * CALIBRATION_NUM, &p_mmHg_i);
 	UART_SendStr("  at sea level = ");
 	UART_SendInt(rp / 1000); UART_SendChar('.');
 	UART_SendInt(rp % 1000); UART_SendStr("kPa (");
