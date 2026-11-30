@@ -8,6 +8,10 @@
 #include <bmp180.h>
 #include <dht22.h>
 
+// This number is a pressure conversion factor: 1 pascal (Pa or N/m²) is equal to
+// 0.0075006375541921 millimeters of mercury (mm Hg or Torr) at a temperature of 0 °C
+#define CONVERSION_NUM (0.0075006375541921)
+
 
 // BMP180
 uint32_t u_temp,u_pres;
@@ -16,6 +20,7 @@ int32_t rt,rp;
 // DHT22
 uint32_t response;
 uint16_t humidity,temperature;
+
 
 
 float calc_dewpoint(float hum, float temp) {
@@ -53,7 +58,7 @@ int main(void) {
 
 	float p_mmHg_i, p_mmHg_f;
 
-	p_mmHg_f = modff(rp * 0.0075006375541921, &p_mmHg_i);
+	p_mmHg_f = modff(rp * CONVERSION_NUM, &p_mmHg_i);
 
 	UART_SendStr("Pressure:\n");
 	UART_SendStr("  measured = ");
@@ -65,7 +70,7 @@ int main(void) {
 	UART_SendStr("mmHg)\n");
 
 	rp += 2559;
-	p_mmHg_f = modff(rp * 0.0075006375541921, &p_mmHg_i);
+	p_mmHg_f = modff(rp * CONVERSION_NUM, &p_mmHg_i);
 	UART_SendStr("  at sea level = ");
 	UART_SendInt(rp / 1000); UART_SendChar('.');
 	UART_SendInt(rp % 1000); UART_SendStr("kPa (");
