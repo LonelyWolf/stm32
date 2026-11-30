@@ -8,6 +8,8 @@
 #include <bmp180.h>
 #include <dht22.h>
 
+#define CALIBRATION_NUM (0.0075006375541921)
+
 
 // BMP180
 uint32_t u_temp,u_pres;
@@ -16,6 +18,7 @@ int32_t rt,rp;
 // DHT22
 uint32_t response;
 uint16_t humidity,temperature;
+
 
 
 float calc_dewpoint(float hum, float temp) {
@@ -53,7 +56,7 @@ int main(void) {
 
 	float p_mmHg_i, p_mmHg_f;
 
-	p_mmHg_f = modff(rp * 0.0075006375541921, &p_mmHg_i);
+	p_mmHg_f = modff(rp * CALIBRATION_NUM, &p_mmHg_i);
 
 	UART_SendStr("Pressure:\n");
 	UART_SendStr("  measured = ");
