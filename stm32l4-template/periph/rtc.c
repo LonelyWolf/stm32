@@ -603,24 +603,3 @@ void RTC_CalcDOW(RTC_DateTypeDef *date) {
 
 	date->RTC_WeekDay = wd;
 }
-
-// Write a data in a specified RTC backup data register
-// input:
-//   bkup_reg - RTC backup data register number
-//   data - data to be written
-// note: access to backup domain must be enabled
-void RTC_BKUPWrite(uint32_t bkup_reg, uint32_t data) {
-	__IO uint32_t addr = ((uint32_t)&RTC->BKP0R) + (bkup_reg << 2);
-
-	*(__IO uint32_t *)addr = data;
-}
-
-// Read a data from a specified RTC backup data register
-// input:
-//   bkup_reg - RTC backup data register number
-// return: value of a specified register
-uint32_t RTC_BKUPRead(uint32_t bkup_reg) {
-	__IO uint32_t addr = ((uint32_t)&RTC->BKP0R) + (bkup_reg << 2);
-
-	return (*(__IO uint32_t *)addr);
-}

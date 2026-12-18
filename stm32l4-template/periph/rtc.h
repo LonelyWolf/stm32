@@ -121,28 +121,60 @@ typedef struct {
 // Public macros/functions
 
 // Enable the write protection for RTC registers
-#define RTC_WriteProtectionEnable(void) RTC->WPR = (uint8_t)0xFFU
+__STATIC_FORCEINLINE void RTC_WriteProtectionEnable(void) {
+	RTC->WPR = (uint8_t)0xFFU;
+}
 
 // Disable the write protection for RTC registers
-#define RTC_WriteProtectionDisable(void) do { \
-	RTC->WPR = (uint8_t)0xCAU; \
-	RTC->WPR = (uint8_t)0x53U; \
-} while (0)
+__STATIC_FORCEINLINE void RTC_WriteProtectionDisable(void) {
+	RTC->WPR = (uint8_t)0xCAU;
+	RTC->WPR = (uint8_t)0x53U;
+}
 
 // Disable the RTC initialization mode
-#define RTC_ExitInitMode(void) RTC->ISR &= ~RTC_ISR_INIT
+__STATIC_FORCEINLINE void RTC_ExitInitMode(void) {
+	RTC->ISR &= ~RTC_ISR_INIT;
+}
 
 #if (RTC_USE_WAKEUP)
 // Clear the RTC wakeup timer flag (WUTF)
-#define RTC_ClearWUTF(void) RTC->ISR = ~((RTC_ISR_WUTF | RTC_ISR_INIT) & 0x0000FFFFU) | (RTC->ISR & RTC_ISR_INIT)
+__STATIC_FORCEINLINE void RTC_ClearWUTF(void) {
+	RTC->ISR = ~((RTC_ISR_WUTF | RTC_ISR_INIT) & 0x0000FFFFU) | (RTC->ISR & RTC_ISR_INIT);
+}
 #endif // RTC_USE_WAKEUP
 
 #if (RTC_USE_ALARMS)
 // Clear the RTC alarm A flag
-#define RTC_ClearALRAF(void) RTC->ISR = ~((RTC_ISR_ALRAF | RTC_ISR_INIT) & 0x0000FFFFU) | (RTC->ISR & RTC_ISR_INIT)
+__STATIC_FORCEINLINE void RTC_ClearALRAF(void) {
+	RTC->ISR = ~((RTC_ISR_ALRAF | RTC_ISR_INIT) & 0x0000FFFFU) | (RTC->ISR & RTC_ISR_INIT);
+}
+
 // Clear the RTC alarm B flag
-#define RTC_ClearALRBF(void) RTC->ISR = ~((RTC_ISR_ALRBF | RTC_ISR_INIT) & 0x0000FFFFU) | (RTC->ISR & RTC_ISR_INIT)
+__STATIC_FORCEINLINE void RTC_ClearALRBF(void) {
+	RTC->ISR = ~((RTC_ISR_ALRBF | RTC_ISR_INIT) & 0x0000FFFFU) | (RTC->ISR & RTC_ISR_INIT);
+}
 #endif // RTC_USE_ALARMS
+
+
+// Write a data in a specified RTC backup data register
+// input:
+//   bkup_reg - RTC backup data register number
+//   data - data to be written
+// note: access to backup domain must be enabled
+__STATIC_FORCEINLINE void RTC_BKUPWrite(uint32_t bkup_reg, uint32_t data) {
+	__IO uint32_t addr = ((uint32_t)&RTC->BKP0R) + (bkup_reg << 2);
+	*(__IO uint32_t *)addr = data;
+}
+
+// Read a data from a specified RTC backup data register
+// input:
+//   bkup_reg - RTC backup data register number
+// return: value of a specified register
+__STATIC_FORCEINLINE uint32_t RTC_BKUPRead(uint32_t bkup_reg) {
+	__IO uint32_t addr = ((uint32_t)&RTC->BKP0R) + (bkup_reg << 2);
+	return (*(__IO uint32_t *)addr);
+}
+
 
 // Function prototypes
 ErrorStatus RTC_WaitForSynchro(void);
@@ -173,8 +205,5 @@ void RTC_AdjustTimeZone(RTC_TimeTypeDef *time, RTC_DateTypeDef *date, int8_t off
 #endif // RTC_USE_EPOCH
 
 void RTC_CalcDOW(RTC_DateTypeDef *date);
-
-void RTC_BKUPWrite(uint32_t bkup_reg, uint32_t data);
-uint32_t RTC_BKUPRead(uint32_t bkup_reg);
 
 #endif // __RTC_H

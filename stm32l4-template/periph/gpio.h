@@ -102,41 +102,43 @@ typedef struct {
 
 // Port bit(s) set
 // input:
-//   GPIOx - pointer to a GPIO peripheral handle
+//   GPIOx - pointer to a GPIO peripheral
 //   pin - combination of GPIO_PIN_X values
-__STATIC_INLINE void GPIO_PIN_SET(GPIO_TypeDef* GPIOx, uint32_t pin) {
+__STATIC_FORCEINLINE void GPIO_PIN_SET(GPIO_TypeDef *GPIOx, uint32_t pin) {
 	GPIOx->BSRR = pin;
 }
 
 // Port bit(s) reset
 // input:
-//   GPIOx - pointer to a GPIO peripheral handle
+//   GPIOx - pointer to a GPIO peripheral
 //   pin - combination of GPIO_PIN_X values
-__STATIC_INLINE void GPIO_PIN_RESET(GPIO_TypeDef* GPIOx, uint32_t pin) {
+__STATIC_FORCEINLINE void GPIO_PIN_RESET(GPIO_TypeDef *GPIOx, uint32_t pin) {
 	GPIOx->BRR = pin;
 }
 
 // Invert pin(s) output state
 // input:
-//   GPIOx - pointer to a GPIO peripheral handle
+//   GPIOx - pointer to a GPIO peripheral
 //   pin - combination of GPIO_PIN_X values
-__STATIC_INLINE void GPIO_PIN_INVERT(GPIO_TypeDef* GPIOx, uint32_t pin) {
+__STATIC_FORCEINLINE void GPIO_PIN_INVERT(GPIO_TypeDef *GPIOx, uint32_t pin) {
 	GPIOx->ODR ^= pin;
 }
 
 // Get pin(s) input state
 // input:
-//   GPIOx - pointer to a GPIO peripheral handle
-//   pin - combination of GPIO_Pin_X values
-__STATIC_INLINE uint32_t GPIO_PIN_ISTATE(GPIO_TypeDef* GPIOx, uint32_t pin) {
+//   GPIOx - pointer to a GPIO peripheral
+//   pin - combination of GPIO_PIN_X values
+// return: 1 if all specified pins are high, 0 otherwise
+__STATIC_FORCEINLINE uint32_t GPIO_PIN_ISTATE(const GPIO_TypeDef *GPIOx, uint32_t pin) {
 	return (uint32_t)((GPIOx->IDR & pin) == pin);
 }
 
 // Get pin(s) output state
 // input:
-//   GPIOx - pointer to a GPIO peripheral handle
-//   pin - combination of GPIO_Pin_X values
-__STATIC_INLINE uint32_t GPIO_PIN_OSTATE(GPIO_TypeDef* GPIOx, uint32_t pin) {
+//   GPIOx - pointer to a GPIO peripheral
+//   pin - combination of GPIO_PIN_X values
+// return: 1 if all specified pins are high, 0 otherwise
+__STATIC_FORCEINLINE uint32_t GPIO_PIN_OSTATE(const GPIO_TypeDef *GPIOx, uint32_t pin) {
 	return (uint32_t)((GPIOx->ODR & pin) == pin);
 }
 

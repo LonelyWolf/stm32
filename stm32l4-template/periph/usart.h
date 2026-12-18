@@ -2,8 +2,11 @@
 #define __USART_H
 
 
-#include "rcc.h"
+#include <stm32l4xx.h>
+
 #include "gpio.h"
+#include "rcc.h"
+#include "pwr.h"
 
 
 // Which USART/UART ports will be used
@@ -14,6 +17,7 @@
 #define USART3_USE                 0
 #define UART4_USE                  0
 #define UART5_USE                  0
+#define LPUART1_USE                0
 
 // Support of USART DMA functions
 //   0 - USART DMA is not used
@@ -40,7 +44,7 @@
 // USART handle structure
 typedef struct {
 	USART_TypeDef                 *Instance; // USART peripheral base address
-	uint8_t                        AF;       // USART alternate function mapping
+	uint32_t                       AF;       // USART alternate function mapping
 	GPIO_HandleTypeDef             PIN_RX;   // RX pin
 	GPIO_HandleTypeDef             PIN_TX;   // TX pin
 #if (USART_USE_DMA)
@@ -152,6 +156,9 @@ extern USART_HandleTypeDef hUART4;
 #if (UART5_USE)
 extern USART_HandleTypeDef hUART5;
 #endif // UART5_USE
+#if (LPUART1_USE)
+extern USART_HandleTypeDef hLPUART1;
+#endif // LPUART1_USE
 
 
 // Public macros/functions
@@ -242,6 +249,9 @@ void UART4_HandleInit(void);
 #if (UART5_USE)
 void UART5_HandleInit(void);
 #endif // UART5_USE
+#if (LPUART1_USE)
+void LPUART1_HandleInit(void);
+#endif // LPUART1_USE
 
 void USART_Init(const USART_HandleTypeDef *USARTx, uint32_t mode);
 void USART_SetOversampling(const USART_HandleTypeDef *USARTx, uint32_t ovs_mode);
@@ -249,6 +259,7 @@ void USART_SetBaudRate(const USART_HandleTypeDef *USARTx, uint32_t baudrate);
 uint32_t USART_GetBaudRate(const USART_HandleTypeDef *USARTx);
 void USART_SetDataMode(const USART_HandleTypeDef *USARTx, uint32_t databits, uint32_t parity, uint32_t stopbits);
 void USART_SetHWFlow(const USART_HandleTypeDef *USARTx, uint32_t hwflow_mode);
+
 void USART_EnableIRQ(USART_HandleTypeDef *USARTx, uint16_t irq);
 void USART_DisableIRQ(USART_HandleTypeDef *USARTx, uint16_t irq);
 
@@ -259,18 +270,13 @@ void USART_SetDMA(const USART_HandleTypeDef *USARTx, uint32_t DMA_DIR, Functiona
 
 uint32_t USART_CheckIdleState(USART_HandleTypeDef *USARTx, volatile uint32_t timeout);
 
-void USART_SendChar(USART_TypeDef *USARTx, const char ch);
-void USART_SendStr(USART_TypeDef *USARTx, const char *str);
-
+void USART_SendChar(USART_TypeDef *USARTx, const uint8_t ch);
+void USART_SendStr(USART_TypeDef *USARTx, const uint8_t *str);
 void USART_SendInt(USART_TypeDef *USARTx, int32_t num);
 void USART_SendIntLZ(USART_TypeDef *USARTx, int32_t num);
 void USART_SendIntU(USART_TypeDef *USARTx, uint32_t num);
 void USART_SendHex(USART_TypeDef *USARTx, uint32_t num);
-void USART_SendHexLZ(USART_TypeDef *USARTx, uint32_t num, uint8_t digits);
-
-void USART_SendBuf(USART_TypeDef *USARTx, const char *pBuf, uint32_t length);
-void USART_SendBufPrintable(USART_TypeDef *USARTx, const char *pBuf, uint32_t length, const char subst);
-void USART_SendBufHex(USART_TypeDef *USARTx, const char *pBuf, uint32_t length);
+void USART_SendBuf(USART_TypeDef *USARTx, const uint8_t *pBuf, uint32_t length);
 
 #if (USART_USE_PRINTF)
 int USART_printf(USART_TypeDef *USARTx, const char *fmt, ...);

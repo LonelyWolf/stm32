@@ -90,49 +90,59 @@
 
 // Public macros/functions
 
+// Enable VDDIO2
+__STATIC_FORCEINLINE void PWR_VddIO2Enable(void) {
+	PWR->CR2 |= PWR_CR2_IOSV;
+}
+
+// Disable VDDIO2
+__STATIC_FORCEINLINE void PWR_VddIO2Disable(void) {
+	PWR->CR2 &= ~PWR_CR2_IOSV;
+}
+
 // Enable access to the backup domain
-__STATIC_INLINE void PWR_BkpAccessEnable(void) {
+__STATIC_FORCEINLINE void PWR_BkpAccessEnable(void) {
 	PWR->CR1 |= PWR_CR1_DBP;
 }
 
 // Disable access to the backup domain
-__STATIC_INLINE void PWR_BkpAccessDisable(void) {
+__STATIC_FORCEINLINE void PWR_BkpAccessDisable(void) {
 	PWR->CR1 &= ~PWR_CR1_DBP;
 }
 
 // Enable Cortex sleep-on-exit mode
 // After execution of all IRQ handlers the MCU will enter back to sleep mode if it was woken by an interrupt
-__STATIC_INLINE void PWR_EnableSleepOnExit(void) {
+__STATIC_FORCEINLINE void PWR_EnableSleepOnExit(void) {
 	SCB->SCR |= (uint32_t)SCB_SCR_SLEEPONEXIT_Msk;
 }
 
 // Disable Cortex sleep-on-exit mode
 // After execution of all IRQ handlers the MCU will back to main thread
-__STATIC_INLINE void PWR_DisableSleepOnExit(void) {
+__STATIC_FORCEINLINE void PWR_DisableSleepOnExit(void) {
 	SCB->SCR &= ~((uint32_t)SCB_SCR_SLEEPONEXIT_Msk);
 }
 
 // Enable wakeup pin (WKUP#)
 // input:
 //   pin - wakeup pin to enable, one of PWR_WKUP_PIN_x values
-__STATIC_INLINE void PWR_WKUPEnable(uint32_t pin) {
+__STATIC_FORCEINLINE void PWR_WKUPEnable(uint32_t pin) {
 	PWR->CR3 |= pin;
 }
 
 // Disable wakeup pin (WKUP#)
 // input:
 //   pin - wakeup pin to disable, one of PWR_WKUP_PIN_x values
-__STATIC_INLINE void PWR_WKUPDisable(uint32_t pin) {
+__STATIC_FORCEINLINE void PWR_WKUPDisable(uint32_t pin) {
 	PWR->CR3 &= ~pin;
 }
 
 // Enable GPIO pull-up and pull-down configuration in standby and shutdown modes
-__STATIC_INLINE void PWR_EnablePUCfg(void) {
+__STATIC_FORCEINLINE void PWR_EnablePUCfg(void) {
 	PWR->CR3 |= PWR_CR3_APC;
 }
 
 // Disable GPIO pull-up and pull-down configuration in standby and shutdown modes
-__STATIC_INLINE void PWR_DisablePUCfg(void) {
+__STATIC_FORCEINLINE void PWR_DisablePUCfg(void) {
 	PWR->CR3 &= ~PWR_CR3_APC;
 }
 

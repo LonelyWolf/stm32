@@ -226,9 +226,10 @@ void SPI_Init(const SPI_HandleTypeDef *SPIx, uint32_t clock_conf, uint16_t SPI_D
 	}
 
 	//   - data frame width = 8 bit
+	//   - RXNE on 1/4 RX FIFO level (one 8-bit frame), otherwise RXNE waits for two frames
 	//   - software NSS management
-	SPIx->Instance->CR2 &= ~(SPI_CR2_DS | SPI_CR2_SSOE);
-	SPIx->Instance->CR2 |= SPI_DW_8BIT | SPI_CR2_SSOE;
+	SPIx->Instance->CR2 &= ~(SPI_CR2_DS | SPI_CR2_FRXTH | SPI_CR2_SSOE);
+	SPIx->Instance->CR2 |= SPI_DW_8BIT | SPI_RXFIFO_THQ | SPI_CR2_SSOE;
 }
 
 // Configure SPI baudrate prescaler
@@ -280,6 +281,20 @@ void SPI_SetCRC(SPI_HandleTypeDef *SPIx, uint32_t crc_length, uint16_t polynomia
 	}
 }
 
+// Wait for the end of a transmission and discard the received data
+// input:
+//   SPIx - pointer to the SPI port handle
+// note: in full duplex mode the receiver works during a transmit-only transfer, which leaves
+//       stale frames in the RX FIFO and sets the OVR flag
+static void SPI_WaitTxFlushRx(SPI_HandleTypeDef *SPIx) {
+	while (SPIx->Instance->SR & SPI_SR_FTLVL); // Wait until TX FIFO is empty
+	while (SPIx->Instance->SR & SPI_SR_BSY); // Wait for the transmission of the last frame
+	while (SPIx->Instance->SR & SPI_SR_FRLVL) {
+		(void)*((__IO uint8_t *)&SPIx->Instance->DR); // Drain RX FIFO
+	}
+	(void)SPIx->Instance->SR; // Clear OVR: read DR (done above), then SR
+}
+
 // Send data buffer to SPI
 // input:
 //   SPIx - pointer to the SPI port
@@ -288,11 +303,11 @@ void SPI_SetCRC(SPI_HandleTypeDef *SPIx, uint32_t crc_length, uint16_t polynomia
 // note: TX only mode
 // note: function waits for transfer completion of the last byte
 void SPI_SendBuf(SPI_HandleTypeDef *SPIx, uint8_t *pBuf, uint32_t length) {
-	do {
+	while (length--) {
 		while (!(SPIx->Instance->SR & SPI_SR_TXE)); // Wait until TX buffer is empty
 		*((__IO uint8_t *)&SPIx->Instance->DR) = *pBuf++;
-	} while (--length);
-	while (SPIx->Instance->SR & SPI_SR_BSY); // Wait for the transmission of the last byte
+	}
+	SPI_WaitTxFlushRx(SPIx);
 }
 
 // Send data buffer to SPI (16-bit frame)
@@ -303,11 +318,11 @@ void SPI_SendBuf(SPI_HandleTypeDef *SPIx, uint8_t *pBuf, uint32_t length) {
 // note: TX only mode
 // note: function waits for transfer completion of the last byte
 void SPI_SendBuf16(SPI_HandleTypeDef *SPIx, uint16_t *pBuf, uint32_t length) {
-	do {
+	while (length--) {
 		while (!(SPIx->Instance->SR & SPI_SR_TXE)); // Wait until TX buffer is empty
-		SPIx->Instance->DR = *pBuf++;
-	} while (--length);
-	while (SPIx->Instance->SR & SPI_SR_BSY); // Wait for the transmission of the last byte
+		SPI_DR16(SPIx) = *pBuf++;
+	}
+	SPI_WaitTxFlushRx(SPIx);
 }
 
 // Send byte to SPI and return received byte
@@ -317,9 +332,10 @@ void SPI_SendBuf16(SPI_HandleTypeDef *SPIx, uint16_t *pBuf, uint32_t length) {
 // return: byte received via SPI
 // note: full duplex mode
 uint8_t SPI_SendRecv(SPI_HandleTypeDef *SPIx, uint8_t data) {
-	*((__IO uint8_t *)&SPIx->Instance->DR) = data; // Send byte to SPI (TXE cleared)
+	while (!(SPIx->Instance->SR & SPI_SR_TXE)); // Wait until TX buffer is empty
+	*((__IO uint8_t *)&SPIx->Instance->DR) = data; // Send byte to SPI
 	while (!(SPIx->Instance->SR & SPI_SR_RXNE)); // Wait while receive buffer is empty
-	return (uint8_t)SPIx->Instance->DR; // Return received byte
+	return *((__IO uint8_t *)&SPIx->Instance->DR); // Return received byte
 }
 
 // Transmit block of data from specified data buffer and receive data in same buffer
@@ -332,9 +348,9 @@ uint8_t SPI_SendRecv(SPI_HandleTypeDef *SPIx, uint8_t data) {
 void SPI_SendRecvBuf(SPI_HandleTypeDef *SPIx, uint8_t *pBuf, uint32_t length) {
 	while (length--) {
 		while (!(SPIx->Instance->SR & SPI_SR_TXE)); // Wait until TX buffer is empty
-		SPIx->Instance->DR = *pBuf; // Send byte (TXE cleared)
+		*((__IO uint8_t *)&SPIx->Instance->DR) = *pBuf; // Send byte
 		while (!(SPIx->Instance->SR & SPI_SR_RXNE)); // Wait while RX buffer is empty
-		*pBuf++ = (uint8_t)(SPIx->Instance->DR); // Read received byte
+		*pBuf++ = *((__IO uint8_t *)&SPIx->Instance->DR); // Read received byte
 	}
 	while (SPIx->Instance->SR & SPI_SR_BSY); // Wait for the transmission of the last byte
 }

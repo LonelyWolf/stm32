@@ -127,40 +127,53 @@ typedef struct {
 
 // Public functions and macros
 
+
 // Clear EXTI line flag(s) for lines in range from 0 to 31
 // input:
-//   EXTI_Line - specifies the EXTI line(s), any combination of EXTI_Line[0..31] values
-__STATIC_INLINE void EXTI_ClearFlag1(uint32_t EXTI_Line) {
-	EXTI->PR1 = EXTI_Line;
+//   line - specifies the EXTI line(s), any combination of EXTI_Line[0..31] values
+__STATIC_FORCEINLINE void EXTI_ClearFlag1(uint32_t line) {
+	EXTI->PR1 = line;
 }
 
 // Clear EXTI line flag(s) for lines in range from 32 to 39
 // input:
-//   EXTI_Line - specifies the EXTI line(s), any combination of EXTI_Line[32..39] values
-__STATIC_INLINE void EXTI_ClearFlag2(uint32_t EXTI_Line) {
-	EXTI->PR2 = EXTI_Line;
+//   line - specifies the EXTI line(s), any combination of EXTI_Line[32..39] values
+__STATIC_FORCEINLINE void EXTI_ClearFlag2(uint32_t line) {
+	EXTI->PR2 = line;
 }
 
 // Check if the EXTI line(s) flag is set for lines in range from 0 to 31
 // input:
-//   EXTI_Line - specifies the EXTI line(s), any combination of EXTI_Line[0..31] values
+//   line - specifies the EXTI line(s), any combination of EXTI_Line[0..31] values
 // return: state of flag, 1 if all flags is set, 0 otherwise
-__STATIC_INLINE uint32_t EXTI_IsActive1(uint32_t EXTI_Line) {
-	return ((EXTI->PR1 & EXTI_Line) == EXTI_Line);
+__STATIC_FORCEINLINE uint32_t EXTI_IsActive1(uint32_t line) {
+	return (uint32_t)((EXTI->PR1 & line) == line);
 }
 
 // Check if the EXTI line(s) flag is set for lines in range from 32 to 39
 // input:
-//   EXTI_Line - specifies the EXTI line(s), any combination of EXTI_Line[32..39] values
+//   line - specifies the EXTI line(s), any combination of EXTI_Line[32..39] values
 // return: state of flag, 1 if all flags is set, 0 otherwise
-__STATIC_INLINE uint32_t EXTI_IsActive2(uint32_t EXTI_Line) {
-	return ((EXTI->PR2 & EXTI_Line) == EXTI_Line);
+__STATIC_FORCEINLINE uint32_t EXTI_IsActive2(uint32_t line) {
+	return (uint32_t)((EXTI->PR2 & line) == line);
+}
+
+// Select the GPIO pin used as EXTI line
+// input:
+//   port_src - GPIO port to be used as source for EXTI lines, one of EXTI_SRC_PORTx values
+//   pin_src - EXTI line to be configured, one of EXTI_PIN_SRCxx values
+__STATIC_FORCEINLINE void EXTI_src(uint32_t port_src, uint32_t pin_src) {
+	uint32_t shift = (pin_src & 0x03U) << 2;
+	uint32_t reg = SYSCFG->EXTICR[pin_src >> 2];
+
+	reg &= ~(0x0FU << shift);
+	reg |= port_src << shift;
+	SYSCFG->EXTICR[pin_src >> 2] = reg;
 }
 
 
 // Function prototypes
 void EXTI_cfg1(uint32_t EXTI_Line, uint32_t EXTI_mode, uint32_t EXTI_trigger);
 void EXTI_cfg2(uint32_t EXTI_Line, uint32_t EXTI_mode, uint32_t EXTI_trigger);
-void EXTI_src(uint32_t port_src, uint32_t pin_src);
 
 #endif // __EXTI_H

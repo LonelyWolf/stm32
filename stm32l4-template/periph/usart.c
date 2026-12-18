@@ -20,6 +20,9 @@ USART_HandleTypeDef hUART4;
 #if (UART5_USE)
 USART_HandleTypeDef hUART5;
 #endif
+#if (LPUART1_USE)
+USART_HandleTypeDef hLPUART1;
+#endif
 
 
 #if (USART1_USE)
@@ -210,6 +213,42 @@ void UART5_HandleInit(void) {
 }
 #endif // UART5_USE
 
+#if (LPUART1_USE)
+// Populate the LPUART1 handle
+void LPUART1_HandleInit(void) {
+	hLPUART1.Instance = LPUART1;
+	hLPUART1.AF       = GPIO_AF8;
+
+	// TX [PC1]
+	hLPUART1.PIN_TX.GPIO_AHB = RCC_AHB2ENR_GPIOCEN;
+	hLPUART1.PIN_TX.GPIO     = GPIOC;
+	hLPUART1.PIN_TX.GPIO_PIN = GPIO_PIN_1;
+	hLPUART1.PIN_TX.GPIO_SRC = GPIO_PinSource1;
+
+	// RX [PC0]
+	hLPUART1.PIN_RX.GPIO_AHB = RCC_AHB2ENR_GPIOCEN;
+	hLPUART1.PIN_RX.GPIO     = GPIOC;
+	hLPUART1.PIN_RX.GPIO_PIN = GPIO_PIN_0;
+	hLPUART1.PIN_RX.GPIO_SRC = GPIO_PinSource0;
+
+#if (USART_USE_DMA)
+	// DMA TX channel
+	hLPUART1.DMA_TX.Channel  = DMA2_Channel6;
+	hLPUART1.DMA_TX.Request  = DMA_REQUEST_4;
+	hLPUART1.DMA_TX.Instance = DMA_GetChannelPeripheral(hLPUART1.DMA_TX.Channel);
+	hLPUART1.DMA_TX.ChIndex  = DMA_GetChannelIndex(hLPUART1.DMA_TX.Channel);
+	hLPUART1.DMA_TX.State    = DMA_STATE_RESET;
+
+	// DMA RX channel
+	hLPUART1.DMA_RX.Channel  = DMA2_Channel7;
+	hLPUART1.DMA_RX.Request  = DMA_REQUEST_4;
+	hLPUART1.DMA_RX.Instance = DMA_GetChannelPeripheral(hLPUART1.DMA_RX.Channel);
+	hLPUART1.DMA_RX.ChIndex  = DMA_GetChannelIndex(hLPUART1.DMA_RX.Channel);
+	hLPUART1.DMA_RX.State    = DMA_STATE_RESET;
+#endif
+}
+#endif // LPUART1_USE
+
 
 // Initialize the USART/UART peripheral and GPIO
 // input:
@@ -261,6 +300,21 @@ void USART_Init(const USART_HandleTypeDef *USARTx, uint32_t mode) {
 		RCC->APB1ENR1 |= RCC_APB1ENR1_UART5EN;
 	}
 #endif // UART5_USE
+#if (LPUART1_USE)
+	if (USARTx->Instance == LPUART1) {
+		// Reset the LPUART1 peripheral
+		RCC->APB1RSTR2 |=  RCC_APB1RSTR2_LPUART1RST;
+		RCC->APB1RSTR2 &= ~RCC_APB1RSTR2_LPUART1RST;
+		// Enable the LPUART1 peripheral clock
+		RCC->APB1ENR2 |= RCC_APB1ENR2_LPUART1EN;
+	}
+#endif // LPUART1_USE
+
+	// PG2..PG15 are powered from VDDIO2
+	if ((USARTx->PIN_TX.GPIO == GPIOG) || (USARTx->PIN_RX.GPIO == GPIOG)) {
+		RCC_PWREnable();
+		PWR_VddIO2Enable();
+	}
 
 	// TX pin
 	if (mode & USART_MODE_TX) {
@@ -311,29 +365,43 @@ void USART_SetBaudRate(const USART_HandleTypeDef *USARTx, uint32_t baudrate) {
 
 	// Get USART/UART peripheral clock frequency
 #if (USART1_USE)
-	if (USARTx->Instance == USART1) periph_freq = RCC_GetClockUSART(RCC_USART1_CLK_SRC);
+	if (USARTx->Instance == USART1) { periph_freq = RCC_GetClockUSART(RCC_USART1_CLK_SRC); }
 #endif // USART1_USE
 #if (USART2_USE)
-	if (USARTx->Instance == USART2) periph_freq = RCC_GetClockUSART(RCC_USART2_CLK_SRC);
+	if (USARTx->Instance == USART2) { periph_freq = RCC_GetClockUSART(RCC_USART2_CLK_SRC); }
 #endif // USART2_USE
 #if (USART3_USE)
-	if (USARTx->Instance == USART3) periph_freq = RCC_GetClockUSART(RCC_USART3_CLK_SRC);
+	if (USARTx->Instance == USART3) { periph_freq = RCC_GetClockUSART(RCC_USART3_CLK_SRC); }
 #endif // USART3_USE
 #if (UART4_USE)
-	if (USARTx->Instance == UART4)  periph_freq = RCC_GetClockUSART(RCC_UART4_CLK_SRC);
+	if (USARTx->Instance == UART4) { periph_freq = RCC_GetClockUSART(RCC_UART4_CLK_SRC); }
 #endif // UART4_USE
 #if (UART5_USE)
-	if (USARTx->Instance == UART5)  periph_freq = RCC_GetClockUSART(RCC_UART5_CLK_SRC);
+	if (USARTx->Instance == UART5) { periph_freq = RCC_GetClockUSART(RCC_UART5_CLK_SRC); }
 #endif // UART5_USE
+#if (LPUART1_USE)
+	if (USARTx->Instance == LPUART1) {
+		periph_freq = RCC_GetClockUSART(RCC_LPUART1_CLK_SRC);
+		if (periph_freq) {
+			// LPUART: BRR = 256 * fck / baudrate, 20 bits, valid range 0x300..0xFFFFF
+			// (no oversampling selection, OVER8 bit is reserved)
+			uint64_t brr = (((uint64_t)periph_freq << 8) + (baudrate >> 1)) / baudrate;
+			if ((brr >= 0x300U) && (brr <= 0xFFFFFU)) {
+				USARTx->Instance->BRR = (uint32_t)brr;
+			}
+		}
+		return;
+	}
+#endif // LPUART1_USE
 
 	if (periph_freq) {
 		if (USARTx->Instance->CR1 & USART_CR1_OVER8) {
 			// Oversampling by 8
-			periph_freq = (uint16_t)(((periph_freq * 2) + (baudrate / 2)) / baudrate);
-			USARTx->Instance->BRR = (uint16_t)((periph_freq & 0xFFF0) | ((periph_freq & 0x000F) >> 1));
+			periph_freq = (uint16_t)(((periph_freq << 1) + (baudrate >> 1)) / baudrate);
+			USARTx->Instance->BRR = (uint16_t)((periph_freq & 0xFFF0U) | ((periph_freq & 0x000FU) >> 1));
 		} else {
 			// Oversampling by 16
-			USARTx->Instance->BRR = (uint16_t)((periph_freq + (baudrate / 2)) / baudrate);
+			USARTx->Instance->BRR = (uint16_t)((periph_freq + (baudrate >> 1)) / baudrate);
 		}
 	} else {
 		// Zero value of periph_freq variable means either incorrectly specified peripheral
@@ -356,27 +424,34 @@ uint32_t USART_GetBaudRate(const USART_HandleTypeDef *USARTx) {
 
 	// Get USART/UART peripheral clock frequency
 #if (USART1_USE)
-	if (USARTx->Instance == USART1) periph_freq = RCC_GetClockUSART(RCC_USART1_CLK_SRC);
+	if (USARTx->Instance == USART1) { periph_freq = RCC_GetClockUSART(RCC_USART1_CLK_SRC); }
 #endif // USART1_USE
 #if (USART2_USE)
-	if (USARTx->Instance == USART2) periph_freq = RCC_GetClockUSART(RCC_USART2_CLK_SRC);
+	if (USARTx->Instance == USART2) { periph_freq = RCC_GetClockUSART(RCC_USART2_CLK_SRC); }
 #endif // USART2_USE
 #if (USART3_USE)
-	if (USARTx->Instance == USART3) periph_freq = RCC_GetClockUSART(RCC_USART3_CLK_SRC);
+	if (USARTx->Instance == USART3) { periph_freq = RCC_GetClockUSART(RCC_USART3_CLK_SRC); }
 #endif // USART3_USE
 #if (UART4_USE)
-	if (USARTx->Instance == UART4)  periph_freq = RCC_GetClockUSART(RCC_UART4_CLK_SRC);
+	if (USARTx->Instance ==  UART4) { periph_freq = RCC_GetClockUSART(RCC_UART4_CLK_SRC); }
 #endif // UART4_USE
 #if (UART5_USE)
-	if (USARTx->Instance == UART5)  periph_freq = RCC_GetClockUSART(RCC_UART5_CLK_SRC);
+	if (USARTx->Instance ==  UART5) { periph_freq = RCC_GetClockUSART(RCC_UART5_CLK_SRC); }
 #endif // UART5_USE
+#if (LPUART1_USE)
+	if (USARTx->Instance == LPUART1) {
+		periph_freq = RCC_GetClockUSART(RCC_LPUART1_CLK_SRC);
+		result = USARTx->Instance->BRR;
+		return (periph_freq && result) ? (uint32_t)(((uint64_t)periph_freq << 8) / result) : 0U;
+	}
+#endif // LPUART1_USE
 
 	if (periph_freq) {
 		result = USARTx->Instance->BRR;
 		if (USARTx->Instance->CR1 & USART_CR1_OVER8) {
 			// Oversampling by 8
-			if (result & 0xFFF7) {
-				result = (periph_freq << 1) / ((result & 0xFFF0) | ((result & 0x0007) << 1));
+			if (result & 0xFFF7U) {
+				result = (periph_freq << 1) / ((result & 0xFFF0U) | ((result & 0x0007U) << 1));
 			} else {
 				result = 0;
 			}
@@ -392,7 +467,6 @@ uint32_t USART_GetBaudRate(const USART_HandleTypeDef *USARTx) {
 
 	return result;
 }
-
 
 // Configure USART/UART character frame format (data width, parity, stop bits)
 // input:
@@ -425,13 +499,13 @@ void USART_SetHWFlow(const USART_HandleTypeDef *USARTx, uint32_t hwflow_mode) {
 void USART_EnableIRQ(USART_HandleTypeDef *USARTx, uint16_t irq) {
 	if (((uint8_t)irq >> 5) == 1U) {
 		// USART_CR1
-		USARTx->Instance->CR1 |= (1U << (irq & 0x1F));
+		USARTx->Instance->CR1 |= (1U << (irq & 0x1FU));
 	} else if (((uint8_t)irq >> 5) == 2U) {
 		// USART_CR2
-		USARTx->Instance->CR2 |= (1U << (irq & 0x1F));
+		USARTx->Instance->CR2 |= (1U << (irq & 0x1FU));
 	} else {
 		// USART_CR3
-		USARTx->Instance->CR3 |= (1U << (irq & 0x1F));
+		USARTx->Instance->CR3 |= (1U << (irq & 0x1FU));
 	}
 }
 
@@ -442,13 +516,13 @@ void USART_EnableIRQ(USART_HandleTypeDef *USARTx, uint16_t irq) {
 void USART_DisableIRQ(USART_HandleTypeDef *USARTx, uint16_t irq) {
 	if (((uint8_t)irq >> 5) == 1U) {
 		// USART_CR1
-		USARTx->Instance->CR1 |= (1U << (irq & 0x1F));
+		USARTx->Instance->CR1 |= (1U << (irq & 0x1FU));
 	} else if (((uint8_t)irq >> 5) == 2U) {
 		// USART_CR2
-		USARTx->Instance->CR2 |= (1U << (irq & 0x1F));
+		USARTx->Instance->CR2 |= (1U << (irq & 0x1FU));
 	} else {
 		// USART_CR3
-		USARTx->Instance->CR3 |= (1U << (irq & 0x1F));
+		USARTx->Instance->CR3 |= (1U << (irq & 0x1FU));
 	}
 }
 
@@ -549,18 +623,21 @@ void USART_SetDMA(const USART_HandleTypeDef *USARTx, uint32_t DMA_DIR, Functiona
 // Check the USART idle state
 //   USARTx - pointer to the USART port handler (hUSART1, hUART4, etc.)
 //   timeout - timeout value (for simple wait loop)
-// return: rest of timeout counter in case of success, zero in case of timeout
+// return: remnant of the timeout counter in case of success, zero in case of timeout
 uint32_t USART_CheckIdleState(USART_HandleTypeDef *USARTx, volatile uint32_t timeout) {
-	if (USARTx->Instance->CR1 & (USART_CR1_TE | USART_CR1_RE)) {
-		// Both transmitter and receiver enabled
-		while (!(USARTx->Instance->ISR & (USART_ISR_TEACK | USART_ISR_REACK)) && --timeout);
-	} else if (USARTx->Instance->CR1 & USART_CR1_TE) {
-		// Only transmitter enabled
-		while (!(USARTx->Instance->ISR & USART_ISR_TEACK) && --timeout);
-	} else if (USARTx->Instance->CR1 & USART_CR1_RE) {
-		// Only receiver enabled
-		while (!(USARTx->Instance->ISR & USART_ISR_REACK) && --timeout);
+	register uint32_t flags = 0;
+
+	if (USARTx->Instance->CR1 & USART_CR1_TE) {
+		flags |= USART_ISR_TEACK;
 	}
+	if (USARTx->Instance->CR1 & USART_CR1_RE) {
+		flags |= USART_ISR_REACK;
+	}
+	if (flags == 0) {
+		return 0;
+	}
+
+	while (!(USARTx->Instance->ISR & flags) && --timeout);
 
 	return timeout;
 }
@@ -568,8 +645,8 @@ uint32_t USART_CheckIdleState(USART_HandleTypeDef *USARTx, volatile uint32_t tim
 // Transmit single character via UART
 // input:
 //   USARTx - pointer to the USART port handler (hUSART1, hUART4, etc.)
-//   ch - character to send
-void USART_SendChar(USART_TypeDef *USARTx, const char ch) {
+//   ch - character to transmit
+void USART_SendChar(USART_TypeDef *USARTx, const uint8_t ch) {
 	while (!(USARTx->ISR & USART_ISR_TXE)); // Wait while transmit data register not empty
 	USARTx->TDR = ch; // Transmit character (TXE flag cleared)
 }
@@ -578,9 +655,9 @@ void USART_SendChar(USART_TypeDef *USARTx, const char ch) {
 // input:
 //   USARTx - pointer to the USART port handler (hUSART1, hUART4, etc.)
 //   str - pointer to zero terminated string
-void USART_SendStr(USART_TypeDef *USARTx, const char *str) {
+void USART_SendStr(USART_TypeDef *USARTx, const uint8_t *str) {
 	while (*str) {
-		while (!(USARTx->ISR & USART_ISR_TXE)); // Wait while transmit data register not empty
+		while (!(USARTx->ISR & USART_ISR_TXE));
 		USARTx->TDR = *str++;
 	}
 }
@@ -588,82 +665,47 @@ void USART_SendStr(USART_TypeDef *USARTx, const char *str) {
 // Transmit signed integer value as text via UART
 // input
 //   USARTx - pointer to the USART port handler (hUSART1, hUART4, etc.)
-//   num - integer value to send
+//   num - value to transmit
 void USART_SendInt(USART_TypeDef *USARTx, int32_t num) {
-	char str[10]; // 10 chars max for INT32_MAX
-	int i = 0;
+	uint8_t str[10]; // 10 chars for INT32_MAX
+	register uint8_t *ptr = str;
+	register uint32_t val = (uint32_t)num;
 
-	if (num < 0) {
+	if (val & 0x80000000U) {
 		USART_SendChar(USARTx, '-');
-		num *= -1;
+		val = 0 - val;
 	}
-	do { str[i++] = (num % 10) + '0'; } while ((num /= 10) > 0);
-	while (i) { USART_SendChar(USARTx, str[--i]); }
-}
 
-// Transmit signed integer value with leading zero as text via UART
-// input:
-//   USARTx - pointer to the USART port handler (hUSART1, hUART4, etc.)
-//   num - integer value to send
-void USART_SendIntLZ(USART_TypeDef *USARTx, int32_t num) {
-	char str[10]; // 10 chars max for INT32_MAX
-	int i = 0;
-
-	if (num < 0) {
-		USART_SendChar(USARTx, '-');
-		num *= -1;
-	}
-	if ((num < 10) && (num >= 0)) { USART_SendChar(USARTx, '0'); }
-	do { str[i++] = (num % 10) + '0'; } while ((num /= 10) > 0);
-	while (i) { USART_SendChar(USARTx, str[--i]); }
+	do { *ptr++ = (uint8_t)(val % 10U + '0'); } while (val /= 10U);
+	do { USART_SendChar(USARTx, *--ptr); } while (ptr > str);
 }
 
 // Transmit unsigned integer value as text via UART
 // input
 //   USARTx - pointer to the USART port handler (hUSART1, hUART4, etc.)
-//   num - unsigned integer value to send
+//   num - value to transmit
 void USART_SendIntU(USART_TypeDef *USARTx, uint32_t num) {
-	char str[10]; // 10 chars max for UINT32_MAX
-	int i = 0;
+	uint8_t str[10]; // 10 chars max for UINT32_MAX
+	register uint8_t *ptr = str;
 
-	do { str[i++] = (num % 10) + '0'; } while ((num /= 10) > 0);
-	while (i) { USART_SendChar(USARTx, str[--i]); }
+	do { *ptr++ = (uint8_t)(num % 10U + '0'); } while (num /= 10U);
+	do { USART_SendChar(USARTx, *--ptr); } while (ptr > str);
 }
 
 // Transmit binary value in HEX format
 // input:
 //   USARTx - pointer to the USART port handler (hUSART1, hUART4, etc.)
-//   num - value to send
+//   num - value to transmit
 void USART_SendHex(USART_TypeDef *USARTx, uint32_t num) {
-	char str[9];
-	char *ptr = str;
+	uint8_t str[8]; // 8 chars max for UINT32_MAX
+	register uint8_t *ptr = str;
 
-	*ptr++ = '\0';
-	do { *ptr++ = HEX_CHARS[num & 0x0F]; } while (num /= 0x10);
-	while (*--ptr) { USART_SendChar(USARTx, *ptr); }
-}
-
-// Transmit binary value in HEX format with leading zeroes
-// input:
-//   USARTx - pointer to the USART port handler (hUSART1, hUART4, etc.)
-//   num - value to send
-//   digits - minimal number of digits in HEX format
-void USART_SendHexLZ(USART_TypeDef *USARTx, uint32_t num, uint8_t digits) {
-	char str[9];
-	char *ptr = str;
-	uint8_t len = 0;
-
-	*ptr++ = '\0';
 	do {
-		*ptr++ = HEX_CHARS[num & 0x0F];
-		len++;
-	} while (num /= 0x10);
-
-	if (len < digits) {
-		while (len++ < digits) { USART_SendChar(USARTx, '0'); }
-	}
-
-	while (*--ptr) { USART_SendChar(USARTx, *ptr); }
+		*ptr = (uint8_t)(num % 16U);
+		*ptr = (uint8_t)(*ptr + (*ptr < 10U ? 0x30U : 0x37U));
+		ptr++;
+	} while (num >>= 4U);
+	do { USART_SendChar(USARTx, *--ptr); } while (ptr > str);
 }
 
 // Transmit data buffer
@@ -671,43 +713,10 @@ void USART_SendHexLZ(USART_TypeDef *USARTx, uint32_t num, uint8_t digits) {
 //   USARTx - pointer to the USART port handler (hUSART1, hUART4, etc.)
 //   pBuf - pointer to the buffer
 //   length - size of buffer in bytes
-void USART_SendBuf(USART_TypeDef *USARTx, const char *pBuf, uint32_t length) {
+void USART_SendBuf(USART_TypeDef *USARTx, const uint8_t *pBuf, uint32_t length) {
 	while (length--) {
-		while (!(USARTx->ISR & USART_ISR_TXE)); // Wait while transmit data register not empty
-		USARTx->TDR = *pBuf++; // Transmit character (TXE flag cleared)
-	}
-}
-
-// Transmit buffer with substitute for unprintable characters
-// input:
-//   USARTx - pointer to the USART port handler (hUSART1, hUART4, etc.)
-//   pBuf - pointer to the buffer
-//   length - size of buffer in bytes
-//   subst - character for substitute
-void USART_SendBufPrintable(USART_TypeDef *USARTx, const char *pBuf, uint32_t length, const char subst) {
-	register uint8_t ch;
-
-	while (length--) {
-		ch = *pBuf++;
-		while (!(USARTx->ISR & USART_ISR_TXE)); // Wait while transmit data register not empty
-		USARTx->TDR = (ch > 32) ? ch : subst;
-	}
-}
-
-// Transmit buffer in HEX format
-// input:
-//   USARTx - pointer to the USART port handler (hUSART1, hUART4, etc.)
-//   pBuf - pointer to the buffer
-//   length - size of buffer in bytes
-void USART_SendBufHex(USART_TypeDef *USARTx, const char *pBuf, uint32_t length) {
-	register uint8_t ch;
-
-	while (length--) {
-		ch = *pBuf++;
 		while (!(USARTx->ISR & USART_ISR_TXE));
-		USARTx->TDR = HEX_CHARS[ch >> 4];
-		while (!(USARTx->ISR & USART_ISR_TXE));
-		USARTx->TDR = HEX_CHARS[ch & 0x0F];
+		USARTx->TDR = *pBuf++;
 	}
 }
 

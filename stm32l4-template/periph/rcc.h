@@ -69,17 +69,17 @@
 #define RCC_PLLSAI1Q_DIV6          RCC_PLLSAI1CFGR_PLLSAI1Q_1 // 6
 #define RCC_PLLSAI1Q_DIV8          RCC_PLLSAI1CFGR_PLLSAI1Q   // 8
 
-// PLLPSAI1P: PLLSAI1 division factor for PLLSAI1CLK (clock for SAI1 and SAI2)
+// PLLSAI1P: PLLSAI1 division factor for PLLSAI1CLK (clock for SAI1 and SAI2)
 #define RCC_PLLSAI1P_DIV7          ((uint32_t)0x00000000U)  // 7
 #define RCC_PLLSAI1P_DIV17         RCC_PLLSAI1CFGR_PLLSAI1P // 17
 
-// PLLSAI1R: PLLSAI2 division factor for PLLADC2CLK (clock for ADC)
+// PLLSAI2R: PLLSAI2 division factor for PLLADC2CLK (clock for ADC)
 #define RCC_PLLSAI2R_DIV2          ((uint32_t)0x00000000U)    // 2
 #define RCC_PLLSAI2R_DIV4          RCC_PLLSAI2CFGR_PLLSAI2R_0 // 4
 #define RCC_PLLSAI2R_DIV6          RCC_PLLSAI2CFGR_PLLSAI2R_1 // 6
 #define RCC_PLLSAI2R_DIV8          RCC_PLLSAI2CFGR_PLLSAI2R   // 8
 
-// PLLPSAI1P: PLLSAI2 division factor for PLLSAI2CLK (clock for SAI1 and SAI2)
+// PLLSAI2P: PLLSAI2 division factor for PLLSAI2CLK (clock for SAI1 and SAI2)
 #define RCC_PLLSAI2P_DIV7          ((uint32_t)0x00000000U)  // 7
 #define RCC_PLLSAI2P_DIV17         RCC_PLLSAI2CFGR_PLLSAI2P // 17
 
@@ -140,8 +140,8 @@
 
 // Definitions of LSE oscillator state
 #define RCC_LSE_OFF                ((uint32_t)0x00000000U) // disabled
-#define RCC_LSE_ON                 RCC_CR_HSEON            // enabled
-#define RCC_LSE_BYPASS             ((RCC_CR_HSEBYP | RCC_CR_HSEON)) // bypassed by external clock
+#define RCC_LSE_ON                 RCC_BDCR_LSEON          // enabled
+#define RCC_LSE_BYPASS             ((RCC_BDCR_LSEBYP | RCC_BDCR_LSEON)) // bypassed by external clock
 
 // Definitions of LSE oscillator drive capability
 #define RCC_LSE_DRV_LOW            ((uint32_t)0x00000000U) // Lower
@@ -162,6 +162,12 @@
 #define RCC_HSI_OFF                ((uint32_t)0x00000000U) // disabled
 #define RCC_HSI_ON                 RCC_CR_HSION            // enabled
 
+#if defined(RCC_HSI48_SUPPORT)
+// Definitions of HSI48 state (STM32L49x/L4Ax and others with HSI48)
+#define RCC_HSI48_OFF              ((uint32_t)0x00000000U) // disabled
+#define RCC_HSI48_ON               RCC_CRRCR_HSI48ON       // enabled
+#endif // RCC_HSI48_SUPPORT
+
 // Definitions of peripheral clock sources
 #define RCC_PERIPH_CLK_PCLK        ((uint32_t)0x00000000U) // PCLK1/PCLK2 clock (APB1/APB2)
 #define RCC_PERIPH_CLK_SYSCLK      ((uint32_t)0x00000001U) // SYSCLK clock
@@ -170,11 +176,12 @@
 #define RCC_PERIPH_CLK_MASK        ((uint32_t)0x00000003U) // Mask bits
 
 // Definitions of USART/UART peripheral clock selection
-#define RCC_USART1_CLK_SRC         RCC_CCIPR_USART1SEL // USART1 clock source selection
-#define RCC_USART2_CLK_SRC         RCC_CCIPR_USART2SEL // USART2 clock source selection
-#define RCC_USART3_CLK_SRC         RCC_CCIPR_USART3SEL // USART3 clock source selection
-#define RCC_UART4_CLK_SRC          RCC_CCIPR_UART4SEL  // UART4 clock source selection
-#define RCC_UART5_CLK_SRC          RCC_CCIPR_UART5SEL  // UART5 clock source selection
+#define RCC_USART1_CLK_SRC         RCC_CCIPR_USART1SEL  // USART1 clock source selection
+#define RCC_USART2_CLK_SRC         RCC_CCIPR_USART2SEL  // USART2 clock source selection
+#define RCC_USART3_CLK_SRC         RCC_CCIPR_USART3SEL  // USART3 clock source selection
+#define RCC_UART4_CLK_SRC          RCC_CCIPR_UART4SEL   // UART4 clock source selection
+#define RCC_UART5_CLK_SRC          RCC_CCIPR_UART5SEL   // UART5 clock source selection
+#define RCC_LPUART1_CLK_SRC        RCC_CCIPR_LPUART1SEL // LPUART1 clock source selection
 
 // Definitions of RTC peripheral clock selection
 #define RCC_RTC_CLK_NONE           ((uint32_t)0x00000000U) // No clock
@@ -192,10 +199,16 @@
 #define RCC_I2C3_CLK_SRC           RCC_CCIPR_I2C3SEL // I2C3 clock source selection
 
 // Definitions of CLK48 (USB, RNG and SDMMC) clock source selection
+// note: CLK48SEL = 00 means "no clock" on STM32L47x/L48x, but HSI48 on devices with HSI48 (L49x/L4Ax),
+//       those have no "no clock" setting: to stop CLK48 select HSI48 and turn HSI48 off
+#if defined(RCC_HSI48_SUPPORT)
+#define RCC_CLK48_CLK_HSI48        ((uint32_t)0x00000000U) // HSI48 clock
+#else
 #define RCC_CLK48_CLK_NONE         ((uint32_t)0x00000000U) // No clock
+#endif // RCC_HSI48_SUPPORT
 #define RCC_CLK48_CLK_PLLSAI1Q     RCC_CCIPR_CLK48SEL_0    // PLLSAI1Q (PLL48M2CLK) clock
 #define RCC_CLK48_CLK_PLLQ         RCC_CCIPR_CLK48SEL_1    // main PLLQ (PLL48M1CLK) clock
-#define RCC_CLK48_CLK_MSI          RCC_CCIPR_CLK48SEL      // PLLSAI1Q (PLL48M2CLK) clock
+#define RCC_CLK48_CLK_MSI          RCC_CCIPR_CLK48SEL      // MSI clock
 
 
 // Structure definitions
@@ -235,17 +248,62 @@ typedef struct {
 
 // Public functions and macros
 
-// Enable D-Cache (data cache)
+// Enable power interface clock
+__STATIC_FORCEINLINE void RCC_PWREnable(void) {
+	RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN;
+	__DSB();
+}
+
+// Disable power interface clock
+__STATIC_FORCEINLINE void RCC_PWRDisable(void) {
+	RCC->APB1ENR1 &= ~RCC_APB1ENR1_PWREN;
+}
+
+// Enable DMA1 clock
+__STATIC_FORCEINLINE void RCC_DMA1ClockEnable(void) {
+	RCC->AHB1ENR |= RCC_AHB1ENR_DMA1EN;
+	__DSB();
+}
+
+// Disable DMA1 clock
+__STATIC_FORCEINLINE void RCC_DMA1ClockDisable(void) {
+	RCC->AHB1ENR &= ~RCC_AHB1ENR_DMA1EN;
+}
+
+// Enable DMA2 clock
+__STATIC_FORCEINLINE void RCC_DMA2ClockEnable(void) {
+	RCC->AHB1ENR |= RCC_AHB1ENR_DMA2EN;
+	__DSB();
+}
+
+// Disable DMA2 clock
+__STATIC_FORCEINLINE void RCC_DMA2ClockDisable(void) {
+	RCC->AHB1ENR &= ~RCC_AHB1ENR_DMA2EN;
+}
+
+// Enable SYSCFG + COMP + VREFBUF clock
+__STATIC_FORCEINLINE void RCC_SYSCFGClockEnable(void) {
+	RCC->APB2ENR |= RCC_APB2ENR_SYSCFGEN;
+	__DSB();
+}
+
+// Disable SYSCFG + COMP + VREFBUF clock
+__STATIC_FORCEINLINE void RCC_SYSCFGClockDisable(void) {
+	RCC->APB2ENR &= ~RCC_APB2ENR_SYSCFGEN;
+}
+
+// Enable I-Cache (instruction cache)
 __STATIC_FORCEINLINE void RCC_ICacheEnable(void) {
 	FLASH->ACR |= FLASH_ACR_ICEN;
 }
 
-// Disable D-Cache (data cache)
+// Disable I-Cache (instruction cache)
 __STATIC_FORCEINLINE void RCC_ICacheDisable(void) {
 	FLASH->ACR &= ~FLASH_ACR_ICEN;
 }
 
-// Reset D-Cache (data cache)
+// Reset I-Cache (instruction cache)
+// note: the I-Cache must be disabled
 __STATIC_FORCEINLINE void RCC_ICacheReset(void) {
 	FLASH->ACR |=  FLASH_ACR_ICRST;
 	FLASH->ACR &= ~FLASH_ACR_ICRST;
@@ -253,18 +311,19 @@ __STATIC_FORCEINLINE void RCC_ICacheReset(void) {
 
 // Enable D-Cache (data cache)
 __STATIC_FORCEINLINE void RCC_DCacheEnable(void) {
-	FLASH->ACR |= FLASH_ACR_ICEN;
+	FLASH->ACR |= FLASH_ACR_DCEN;
 }
 
 // Disable D-Cache (data cache)
 __STATIC_FORCEINLINE void RCC_DCacheDisable(void) {
-	FLASH->ACR &= ~FLASH_ACR_ICEN;
+	FLASH->ACR &= ~FLASH_ACR_DCEN;
 }
 
 // Reset D-Cache (data cache)
+// note: the D-Cache must be disabled
 __STATIC_FORCEINLINE void RCC_DCacheReset(void) {
-	FLASH->ACR |=  FLASH_ACR_ICRST;
-	FLASH->ACR &= ~FLASH_ACR_ICRST;
+	FLASH->ACR |=  FLASH_ACR_DCRST;
+	FLASH->ACR &= ~FLASH_ACR_DCRST;
 }
 
 // Enable prefetch buffer
@@ -317,6 +376,14 @@ __STATIC_FORCEINLINE uint32_t RCC_LSIIsReady(void) {
 __STATIC_FORCEINLINE uint32_t RCC_HSEIsReady(void) {
 	return ((RCC->CR & RCC_CR_HSERDY) == RCC_CR_HSERDY);
 }
+
+#if defined(RCC_HSI48_SUPPORT)
+// Check if HSI48 oscillator is ready
+// return: state of oscillator (0 or 1)
+__STATIC_FORCEINLINE uint32_t RCC_HSI48IsReady(void) {
+	return ((RCC->CRRCR & RCC_CRRCR_HSI48RDY) == RCC_CRRCR_HSI48RDY);
+}
+#endif // RCC_HSI48_SUPPORT
 
 // Check if LSE oscillator is on
 // return: state of oscillator (0 or 1)
@@ -417,6 +484,13 @@ ErrorStatus RCC_HSIConfig(uint32_t state);
 ErrorStatus RCC_HSEConfig(uint32_t state);
 ErrorStatus RCC_LSIConfig(uint32_t state);
 ErrorStatus RCC_LSEConfig(uint32_t state);
+#if defined(RCC_HSI48_SUPPORT)
+ErrorStatus RCC_HSI48Config(uint32_t state);
+#endif // RCC_HSI48_SUPPORT
+#if defined(CRS)
+void RCC_CRSEnableUSBSync(void);
+void RCC_CRSDisable(void);
+#endif // CRS
 
 ErrorStatus RCC_SetClockMSI(RCC_CLKInitTypeDef *cfgCLK);
 ErrorStatus RCC_SetClockHSI(RCC_CLKInitTypeDef *cfgCLK);

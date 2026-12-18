@@ -79,14 +79,3 @@ void EXTI_cfg2(uint32_t EXTI_Line, uint32_t EXTI_mode, uint32_t EXTI_trigger) {
 		EXTI->FTSR2 &= ~EXTI_Line;
 	}
 }
-
-// Select the GPIO pin used as EXTI line
-// input:
-//   port_src - GPIO port to be used as source for EXTI lines, one of EXTI_SRC_PORTx values
-//   pin_src - EXTI line to be configured, one of EXTI_PIN_SRCx values
-void EXTI_src(uint32_t port_src, uint32_t pin_src) {
-	uint32_t shift = (pin_src & 0x03) << 2;
-
-	SYSCFG->EXTICR[pin_src >> 2] &= ~(0x0FU << shift);
-	SYSCFG->EXTICR[pin_src >> 2] |= port_src << shift;
-}

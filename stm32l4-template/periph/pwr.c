@@ -5,6 +5,7 @@
 
 
 #include "pwr.h"
+#include "rcc.h"
 
 
 // Determine source of reset/wakeup
@@ -52,7 +53,7 @@ uint32_t PWR_GetResetSource(void) {
 
 	// Remember state of the PWR peripheral and enable it
 	pwrstate = RCC->APB1ENR1;
-	RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN;
+	RCC_PWREnable();
 	reg = PWR->SR1;
 
 	if (reg & PWR_SR1_SBF) {

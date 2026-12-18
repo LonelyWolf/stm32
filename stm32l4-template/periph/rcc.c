@@ -3,9 +3,9 @@
 
 // Startup timeouts
 #define RCC_TIMEOUT_MSI            100U    // MSI, about 1ms
-#define RCC_TIMEOUT_HSI            100U    // HSI, about 1ms
+#define RCC_TIMEOUT_HSI            100U    // HSI, about 1ms (also used for HSI48)
 #define RCC_TIMEOUT_HSE            50000U  // HSE, about 0.5s
-#define RCC_TIMEOUT_PLL            10U     // PLL, about 100us
+#define RCC_TIMEOUT_PLL            200U    // PLL, about 2ms (lock time is up to ~40us)
 #define RCC_TIMEOUT_LSI            50U     // LSI, about 500us
 #define RCC_TIMEOUT_LSE            500000U // LSE, about 5s
 
@@ -39,6 +39,15 @@ static uint32_t RCC_CalcPLLFreq(uint32_t inPLL, uint32_t pllm, RCC_PLLInitTypeDe
 	pllfreq /= ((cfgPLL->PLLR >> RCC_PLLCFGR_PLLR_Pos) + 1U) << 1;
 
 	return pllfreq;
+}
+
+// Calculate HCLK frequency for a given SYSCLK frequency and AHB prescaler
+// input:
+//   sysclk - SYSCLK frequency (Hz)
+//   hpre - AHB prescaler, value of the RCC_CFGR_HPRE bits (RCC_AHB_DIVx)
+// return: HCLK frequency (Hz)
+static uint32_t RCC_CalcHCLK(uint32_t sysclk, uint32_t hpre) {
+	return sysclk >> AHBPrescTable[(hpre & RCC_CFGR_HPRE) >> RCC_CFGR_HPRE_Pos];
 }
 
 // Configure the FLASH wait states according to a specified HCLK frequency
@@ -100,7 +109,7 @@ static ErrorStatus RCC_SwitchToPLL(uint32_t SysClkFreq, RCC_CLKInitTypeDef *cfgC
 	uint32_t bkp;
 
 	// Calculate the new HCLK frequency
-	hclk = SysClkFreq >> AHBPrescTable[(cfgCLK->AHBdiv & RCC_CFGR_HPRE) >> RCC_CFGR_HPRE_Pos];
+	hclk = RCC_CalcHCLK(SysClkFreq, cfgCLK->AHBdiv);
 
 	// In case of increasing the frequency the number of wait states should be
 	// increased before the clocks configuration
@@ -232,14 +241,18 @@ uint32_t RCC_GetSysClockSource(void) {
 // return: MSI frequency (Hz)
 uint32_t RCC_GetMSIFreq(void) {
 	uint32_t reg = RCC->CR;
+	uint32_t range;
 
 	if (reg & RCC_CR_MSIRGSEL) {
 		// MSI Range set by MSIRANGE[3:0] in the RCC_CR register
-		return MSIRangeTable[(reg & RCC_CR_MSIRANGE) >> RCC_CR_MSIRANGE_Pos];
+		range = (reg & RCC_CR_MSIRANGE) >> RCC_CR_MSIRANGE_Pos;
 	} else {
 		// MSI Range set by MSISRANGE[3:0] in RCC_CSR register
-		return MSIRangeTable[(RCC->CSR & RCC_CSR_MSISRANGE) >> RCC_CSR_MSISRANGE_Pos];
+		range = (RCC->CSR & RCC_CSR_MSISRANGE) >> RCC_CSR_MSISRANGE_Pos;
 	}
+
+	// Ranges 12..15 are reserved
+	return (range < 12U) ? MSIRangeTable[range] : 0U;
 }
 
 // Get current SYSCLK clock frequency
@@ -317,7 +330,11 @@ uint32_t RCC_GetCLK48Freq(void) {
 			// Apply PLLSAI1Q divider
 			result /= (((RCC->PLLSAI1CFGR & RCC_PLLSAI1CFGR_PLLSAI1Q) >> RCC_PLLSAI1CFGR_PLLSAI1Q_Pos) + 1) * 2;
 			break;
-		case RCC_CLK48_CLK_NONE:
+#if defined(RCC_HSI48_SUPPORT)
+		case RCC_CLK48_CLK_HSI48:
+			result = (RCC->CRRCR & RCC_CRRCR_HSI48RDY) ? HSI48_VALUE : 0U;
+			break;
+#endif // RCC_HSI48_SUPPORT
 		default:
 			// No clock source
 			result = 0;
@@ -546,8 +563,8 @@ ErrorStatus RCC_PLLConfig(uint32_t pll, RCC_PLLInitTypeDef *cfgPLL) {
 			RCC->PLLSAI2CFGR |= (cfgPLL->PLLN << RCC_PLLCFGR_PLLN_Pos) | (cfgPLL->PLLR & RCC_PLLSAI2CFGR_PLLSAI2R) |
 					(cfgPLL->PLLP & RCC_PLLSAI2CFGR_PLLSAI2P);
 
-			// Enable the PLLSAI2 and its system clock output
-			RCC->CR |= RCC_CR_PLLSAI1ON;
+			// Enable the PLLSAI2
+			RCC->CR |= RCC_CR_PLLSAI2ON;
 
 			// Wait till the PLL is ready
 			wait = RCC_CalcDelay(RCC_TIMEOUT_PLL);
@@ -570,44 +587,49 @@ ErrorStatus RCC_PLLConfig(uint32_t pll, RCC_PLLInitTypeDef *cfgPLL) {
 // note: when the MSI is used as system clock or clock source for PLL, in these
 //       cases it is not allowed to be disabled
 ErrorStatus RCC_MSIConfig(uint32_t state) {
-	register volatile uint32_t wait;
+	volatile uint32_t wait;
 	uint32_t reg;
+	uint32_t hclk;
 
 	if ((RCC->CFGR & RCC_CFGR_SWS) == RCC_CFGR_SWS_MSI) {
 		// The MSI is current system clock, only configure new frequency range allowed
-		if (state != RCC_MSI_OFF) {
-			// Get new MSI frequency
-			uint32_t msifreq = MSIRangeTable[(state & RCC_CR_MSIRANGE) >> RCC_CR_MSIRANGE_Pos];
-
-			// In case the MSI is the current system clock source and the new MSI clock frequency is
-			// increasing then the FLASH wait states should be adjusted
-			if (((RCC->CFGR & RCC_CFGR_SWS) == RCC_CFGR_SWS_MSI) && (msifreq > SystemCoreClock)) {
-				RCC_SetFlashLatency(msifreq);
-				SystemCoreClock = msifreq;
-			}
-
-			// Set MSIRGSEL bit to switch range selection to the RCC_CR register
-			RCC->CR |= RCC_CR_MSIRGSEL;
-
-			// Configure new MSI frequency
-			reg  = RCC->CR;
-			reg &= ~(RCC_CR_MSIRANGE);
-			reg |= state & RCC_CR_MSIRANGE;
-			RCC->CR = reg;
-
-			// In case the MSI is the current system clock source and the new MSI clock frequency is
-			// decreased then the FLASH wait states should be adjusted
-			if (((RCC->CFGR & RCC_CFGR_SWS) == RCC_CFGR_SWS_MSI) && (msifreq < SystemCoreClock)) {
-				RCC_SetFlashLatency(msifreq);
-				SystemCoreClock = msifreq;
-			}
-			// To return SUCCESS
-			wait = 0xDEADBEEF;
-		} else {
-			// Turning off the HSI when it is the system clock source is bad idea...
-			wait = 0U;
+		if (state == RCC_MSI_OFF) {
+			// Turning off the MSI when it is the system clock source is bad idea...
+			return ERROR;
 		}
+
+		// New HCLK frequency with the current AHB prescaler
+		hclk = RCC_CalcHCLK(MSIRangeTable[(state & RCC_CR_MSIRANGE) >> RCC_CR_MSIRANGE_Pos], RCC->CFGR);
+
+		// In case of increasing the frequency the FLASH wait states should be adjusted first
+		if (hclk > SystemCoreClock) {
+			RCC_SetFlashLatency(hclk);
+		}
+
+		// Set MSIRGSEL bit to switch range selection to the RCC_CR register
+		// and configure new MSI frequency
+		reg  = RCC->CR;
+		reg &= ~(RCC_CR_MSIRANGE);
+		reg |= RCC_CR_MSIRGSEL | (state & RCC_CR_MSIRANGE);
+		RCC->CR = reg;
+
+		// Wait till MSI is ready (it must be, the frequency switch is "on-the-fly")
+		wait = RCC_CalcDelay(RCC_TIMEOUT_MSI);
+		while (!(RCC->CR & RCC_CR_MSIRDY) && --wait);
+
+		// In case of decreasing the frequency the FLASH wait states should be adjusted after
+		if (hclk < SystemCoreClock) {
+			RCC_SetFlashLatency(hclk);
+		}
+
+		SystemCoreClock = hclk;
 	} else {
+		// Changing MSI while it clocks an enabled PLL would break that PLL
+		if (((RCC->PLLCFGR & RCC_PLLCFGR_PLLSRC) == RCC_PLLCFGR_PLLSRC_MSI) &&
+				(RCC->CR & (RCC_CR_PLLON | RCC_CR_PLLSAI1ON | RCC_CR_PLLSAI2ON))) {
+			return ERROR;
+		}
+
 		wait = RCC_CalcDelay(RCC_TIMEOUT_MSI);
 		if (state != RCC_MSI_OFF) {
 			// Enable the MSI and wait till it ready
@@ -615,13 +637,15 @@ ErrorStatus RCC_MSIConfig(uint32_t state) {
 			while (!(RCC->CR & RCC_CR_MSIRDY) && --wait);
 			if (wait != 0U) {
 				// Set MSIRGSEL bit to switch range selection to the RCC_CR register
-				RCC->CR |= RCC_CR_MSIRGSEL;
-
-				// Configure new MSI frequency
+				// and configure new MSI frequency
 				reg  = RCC->CR;
 				reg &= ~(RCC_CR_MSIRANGE);
-				reg |= state & RCC_CR_MSIRANGE;
+				reg |= RCC_CR_MSIRGSEL | (state & RCC_CR_MSIRANGE);
 				RCC->CR = reg;
+
+				// Wait till MSI is ready
+				wait = RCC_CalcDelay(RCC_TIMEOUT_MSI);
+				while (!(RCC->CR & RCC_CR_MSIRDY) && --wait);
 			}
 		} else {
 			// Disable the MSI and wait till it turned off
@@ -710,7 +734,7 @@ ErrorStatus RCC_LSIConfig(uint32_t state) {
 // return: SUCCESS if operation was successful, ERROR in case of a timeout
 ErrorStatus RCC_LSEConfig(uint32_t state) {
 	uint32_t pwrstate;
-	uint32_t dbpstate;
+	uint32_t dbp_was_off;
 	volatile uint32_t wait = RCC_CalcDelay(RCC_TIMEOUT_LSE);
 
 	// LSE is configured via backup domain control register (RCC_BDCR).
@@ -718,11 +742,11 @@ ErrorStatus RCC_LSEConfig(uint32_t state) {
 	// the PWR peripheral must be enabled.
 	pwrstate = RCC->APB1ENR1;
 	if (!(pwrstate & RCC_APB1ENR1_PWREN)) {
-		RCC->APB1ENR1 |= RCC_APB1ENR1_PWREN;
+		RCC_PWREnable();
 	}
 
 	// Save state of DBP bit and enable write access to the backup domain
-	dbpstate = ((PWR->CR1 & PWR_CR1_DBP) != PWR_CR1_DBP);
+	dbp_was_off = ((PWR->CR1 & PWR_CR1_DBP) != PWR_CR1_DBP);
 	PWR->CR1 |= PWR_CR1_DBP;
 
 	if (state == RCC_LSE_ON) {
@@ -746,13 +770,63 @@ ErrorStatus RCC_LSEConfig(uint32_t state) {
 	}
 
 	// Restore states of the DBP bit and PWR peripheral
-	if (dbpstate) {
+	if (dbp_was_off) {
 		PWR->CR1 &= ~PWR_CR1_DBP;
 	}
 	RCC->APB1ENR1 = pwrstate;
 
 	return (wait) ? SUCCESS : ERROR;
 }
+
+#if defined(RCC_HSI48_SUPPORT)
+// Configure the HSI48 oscillator
+// input:
+//   state - new state of HSI48, one of RCC_HSI48_xxx values
+// return: SUCCESS if operation was successful, ERROR in case of a timeout
+// note: the HSI48 needs the CRS (RCC_CRSEnableUSBSync) to be precise enough for USB
+ErrorStatus RCC_HSI48Config(uint32_t state) {
+	volatile uint32_t wait = RCC_CalcDelay(RCC_TIMEOUT_HSI);
+
+	if (state == RCC_HSI48_ON) {
+		// Enable HSI48 and wait till it ready
+		RCC->CRRCR |= RCC_CRRCR_HSI48ON;
+		while (!(RCC->CRRCR & RCC_CRRCR_HSI48RDY) && --wait);
+	} else {
+		// Disable HSI48 and wait till it turned off
+		RCC->CRRCR &= ~RCC_CRRCR_HSI48ON;
+		while ((RCC->CRRCR & RCC_CRRCR_HSI48RDY) && --wait);
+	}
+
+	return (wait) ? SUCCESS : ERROR;
+}
+#endif // RCC_HSI48_SUPPORT
+
+#if defined(CRS)
+// Enable the clock recovery system (CRS): automatic trimming of the HSI48
+// synchronized to the USB SOF packets (1kHz)
+// note: the trimming starts working only when the USB host sends SOFs
+void RCC_CRSEnableUSBSync(void) {
+	// Enable and reset the CRS peripheral
+	RCC->APB1ENR1  |=  RCC_APB1ENR1_CRSEN;
+	RCC->APB1RSTR1 |=  RCC_APB1RSTR1_CRSRST;
+	RCC->APB1RSTR1 &= ~RCC_APB1RSTR1_CRSRST;
+
+	// Synchronization source: USB SOF, no division
+	// Reload value: 48MHz / 1kHz - 1, frequency error limit: 34 (default values from RM0351)
+	CRS->CFGR = CRS_CFGR_SYNCSRC_1 |
+			((48000000U / 1000U - 1U) << CRS_CFGR_RELOAD_Pos) |
+			(34U << CRS_CFGR_FELIM_Pos);
+
+	// Enable automatic trimming and the frequency error counter
+	CRS->CR |= CRS_CR_AUTOTRIMEN | CRS_CR_CEN;
+}
+
+// Disable the clock recovery system (CRS)
+void RCC_CRSDisable(void) {
+	CRS->CR &= ~(CRS_CR_AUTOTRIMEN | CRS_CR_CEN);
+	RCC->APB1ENR1 &= ~RCC_APB1ENR1_CRSEN;
+}
+#endif // CRS
 
 // Configure the MSI clock as system clock
 // input:
@@ -763,26 +837,23 @@ ErrorStatus RCC_LSEConfig(uint32_t state) {
 ErrorStatus RCC_SetClockMSI(RCC_CLKInitTypeDef *cfgCLK) {
 	volatile uint32_t wait = RCC_CalcDelay(RCC_TIMEOUT_MSI);
 	uint32_t reg;
-	uint32_t msifreq;
+	uint32_t hclk;
 
-	// Get the current frequency of MSI
-	msifreq = MSIRangeTable[(RCC->CR & RCC_CR_MSIRANGE) >> RCC_CR_MSIRANGE_Pos];
+	// New HCLK frequency
+	hclk = RCC_CalcHCLK(RCC_GetMSIFreq(), cfgCLK->AHBdiv);
 
-	// If the MSI is not the current system clock source and its frequency is higher than
-	// the current frequency of system clock then the FLASH wait states should be
-	// adjusted before switching to MSI
-	if (((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_MSI) && (msifreq > SystemCoreClock)) {
-		RCC_SetFlashLatency(msifreq);
-		SystemCoreClock = msifreq;
+	// In case of increasing the frequency the number of wait states should be
+	// increased before the clocks configuration
+	if (hclk > SystemCoreClock) {
+		RCC_SetFlashLatency(hclk);
 	}
 
 	// Configure the new AHB prescaler and system clock source
 	reg  = RCC->CFGR;
-	reg &= ~(RCC_CFGR_HPRE | RCC_CFGR_SW);
-	RCC->CFGR = (reg | RCC_CFGR_SW_MSI | (cfgCLK->AHBdiv & RCC_CFGR_HPRE));
+	RCC->CFGR = (reg & ~(RCC_CFGR_HPRE | RCC_CFGR_SW)) | RCC_CFGR_SW_MSI | (cfgCLK->AHBdiv & RCC_CFGR_HPRE);
 
 	// Wait for the system clock to switch to MSI
-	while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_MSI);
+	while (((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_MSI) && --wait);
 	if (wait == 0U) {
 		// Restore configuration and flash latency
 		RCC->CFGR = reg;
@@ -791,19 +862,20 @@ ErrorStatus RCC_SetClockMSI(RCC_CLKInitTypeDef *cfgCLK) {
 		return ERROR;
 	}
 
-	// At that moment the MSI is the system clock source and if its frequency is higher than
-	// the old frequency of system clock then the FLASH wait states should be adjusted
-	// according to the new frequency
-	if (msifreq < SystemCoreClock) {
-		RCC_SetFlashLatency(msifreq);
-		SystemCoreClock = msifreq;
-	}
-
 	// Configure the new APB1 and APB2 prescalers
 	reg  = RCC->CFGR;
 	reg &= ~(RCC_CFGR_PPRE1 | RCC_CFGR_PPRE2);
 	reg |= (cfgCLK->APB1div & RCC_CFGR_PPRE1) | (cfgCLK->APB2div & RCC_CFGR_PPRE2);
 	RCC->CFGR = reg;
+
+	// In case of decreasing the frequency, the number of wait states should be
+	// decreased after the clocks configuration
+	if (hclk < SystemCoreClock) {
+		RCC_SetFlashLatency(hclk);
+	}
+
+	// Update the SystemCoreClock variable
+	SystemCoreClock = hclk;
 
 	return SUCCESS;
 }
@@ -815,17 +887,20 @@ ErrorStatus RCC_SetClockMSI(RCC_CLKInitTypeDef *cfgCLK) {
 ErrorStatus RCC_SetClockHSI(RCC_CLKInitTypeDef *cfgCLK) {
 	volatile uint32_t wait = RCC_CalcDelay(RCC_TIMEOUT_HSI);
 	uint32_t reg;
+	uint32_t hclk;
+
+	// New HCLK frequency
+	hclk = RCC_CalcHCLK(HSI_VALUE, cfgCLK->AHBdiv);
 
 	// In case of increasing the frequency the number of wait states should be
 	// increased before the clocks configuration
-	if (HSI_VALUE > SystemCoreClock) {
-		RCC_SetFlashLatency(HSI_VALUE);
+	if (hclk > SystemCoreClock) {
+		RCC_SetFlashLatency(hclk);
 	}
 
 	// Configure the new AHB prescaler and system clock source
 	reg  = RCC->CFGR;
-	reg &= ~(RCC_CFGR_HPRE | RCC_CFGR_SW);
-	RCC->CFGR = (reg | RCC_CFGR_SW_HSI | (cfgCLK->AHBdiv & RCC_CFGR_HPRE));
+	RCC->CFGR = (reg & ~(RCC_CFGR_HPRE | RCC_CFGR_SW)) | RCC_CFGR_SW_HSI | (cfgCLK->AHBdiv & RCC_CFGR_HPRE);
 
 	// Wait for the system clock to switch to HSI
 	while (((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_HSI) && --wait);
@@ -845,12 +920,12 @@ ErrorStatus RCC_SetClockHSI(RCC_CLKInitTypeDef *cfgCLK) {
 
 	// In case of decreasing the frequency, the number of wait states should be
 	// decreased after the clocks configuration
-	if (HSI_VALUE < SystemCoreClock) {
-		RCC_SetFlashLatency(HSI_VALUE);
+	if (hclk < SystemCoreClock) {
+		RCC_SetFlashLatency(hclk);
 	}
 
 	// Update the SystemCoreClock variable
-	SystemCoreClock = HSI_VALUE;
+	SystemCoreClock = hclk;
 
 	return SUCCESS;
 }
@@ -862,17 +937,20 @@ ErrorStatus RCC_SetClockHSI(RCC_CLKInitTypeDef *cfgCLK) {
 ErrorStatus RCC_SetClockHSE(RCC_CLKInitTypeDef *cfgCLK) {
 	volatile uint32_t wait = RCC_CalcDelay(RCC_TIMEOUT_HSE);
 	uint32_t reg;
+	uint32_t hclk;
+
+	// New HCLK frequency
+	hclk = RCC_CalcHCLK(HSE_VALUE, cfgCLK->AHBdiv);
 
 	// In case of increasing the frequency the number of wait states should be
 	// increased before the clocks configuration
-	if (HSE_VALUE > SystemCoreClock) {
-		RCC_SetFlashLatency(HSE_VALUE);
+	if (hclk > SystemCoreClock) {
+		RCC_SetFlashLatency(hclk);
 	}
 
 	// Configure the new AHB prescaler and system clock source
 	reg  = RCC->CFGR;
-	reg &= ~(RCC_CFGR_HPRE | RCC_CFGR_SW);
-	RCC->CFGR = (reg | RCC_CFGR_SW_HSE | (cfgCLK->AHBdiv & RCC_CFGR_HPRE));
+	RCC->CFGR = (reg & ~(RCC_CFGR_HPRE | RCC_CFGR_SW)) | RCC_CFGR_SW_HSE | (cfgCLK->AHBdiv & RCC_CFGR_HPRE);
 
 	// Wait for the system clock to switch to HSE
 	while (((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_HSE) && --wait);
@@ -892,12 +970,12 @@ ErrorStatus RCC_SetClockHSE(RCC_CLKInitTypeDef *cfgCLK) {
 
 	// In case of decreasing the frequency, the number of wait states should be
 	// decreased after the clocks configuration
-	if (HSE_VALUE < SystemCoreClock) {
-		RCC_SetFlashLatency(HSE_VALUE);
+	if (hclk < SystemCoreClock) {
+		RCC_SetFlashLatency(hclk);
 	}
 
 	// Update the SystemCoreClock variable
-	SystemCoreClock = HSE_VALUE;
+	SystemCoreClock = hclk;
 
 	return SUCCESS;
 }
@@ -963,6 +1041,7 @@ uint32_t RCC_GetClockUSART(uint32_t periph_sel) {
 		case RCC_USART3_CLK_SRC: clk_src = (RCC->CCIPR & RCC_CCIPR_USART3SEL) >> RCC_CCIPR_USART3SEL_Pos; break;
 		case RCC_UART4_CLK_SRC:  clk_src = (RCC->CCIPR & RCC_CCIPR_UART4SEL)  >> RCC_CCIPR_UART4SEL_Pos;  break;
 		case RCC_UART5_CLK_SRC:  clk_src = (RCC->CCIPR & RCC_CCIPR_UART5SEL)  >> RCC_CCIPR_UART5SEL_Pos;  break;
+		case RCC_LPUART1_CLK_SRC: clk_src = (RCC->CCIPR & RCC_CCIPR_LPUART1SEL) >> RCC_CCIPR_LPUART1SEL_Pos; break;
 		default:
 			// Wrong peripheral selector was given
 			clk_src = 0xFFFFFFFF;
@@ -1026,6 +1105,7 @@ void RCC_SetClockUSART(uint32_t periph_sel, uint32_t clock_src) {
 		case RCC_USART3_CLK_SRC: reg |= clock_src << RCC_CCIPR_USART3SEL_Pos; break;
 		case RCC_UART4_CLK_SRC:  reg |= clock_src << RCC_CCIPR_UART4SEL_Pos;  break;
 		case RCC_UART5_CLK_SRC:  reg |= clock_src << RCC_CCIPR_UART5SEL_Pos;  break;
+		case RCC_LPUART1_CLK_SRC: reg |= clock_src << RCC_CCIPR_LPUART1SEL_Pos; break;
 		default:
 			// Wrong peripheral specified, do nothing
 			break;

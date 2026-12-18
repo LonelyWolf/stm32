@@ -2,6 +2,7 @@
 #define __SPI_H
 
 
+#include <stddef.h>
 #include "gpio.h"
 #include "rcc.h"
 
@@ -115,6 +116,10 @@ extern SPI_HandleTypeDef hSPI3;
 
 // Public macros and functions
 
+// 16-bit access to the SPI data register
+// note: the address is computed as an integer, a cast of &DR (uint32_t) breaks strict aliasing
+#define SPI_DR16(SPIx)             (*(__IO uint16_t *)((uint32_t)(SPIx)->Instance + offsetof(SPI_TypeDef, DR)))
+
 // Enable SPI peripheral
 // input:
 //   SPIx - pointer to the SPI port handle
@@ -133,16 +138,18 @@ __STATIC_FORCEINLINE void SPI_Disable(SPI_HandleTypeDef *SPIx) {
 // input:
 //   SPIx - pointer to the SPI port handle
 //   data_width - data frame width, one of SPI_DW_xx values
-__STATIC_INLINE void SPI_SetDataWidth(SPI_HandleTypeDef *SPIx, uint32_t data_width) {
-	SPIx->Instance->CR2 &= ~SPI_CR2_DS;
-	SPIx->Instance->CR2 |= data_width & SPI_CR2_DS;
+// note: also sets the RX FIFO threshold to match the frame width (1/4 for frames up to 8 bits,
+//       otherwise RXNE would not be raised for a single 8-bit frame)
+__STATIC_FORCEINLINE void SPI_SetDataWidth(SPI_HandleTypeDef *SPIx, uint32_t data_width) {
+	SPIx->Instance->CR2 &= ~(SPI_CR2_DS | SPI_CR2_FRXTH);
+	SPIx->Instance->CR2 |= (data_width & SPI_CR2_DS) | ((data_width <= SPI_DW_8BIT) ? SPI_RXFIFO_THQ : SPI_RXFIFO_THH);
 }
 
 // Configure RXFIFO threshold level that triggers an RXNE event
 // input:
 //   SPIx - pointer to the SPI port handle
 //   threshold - threshold configuration, one of SPI_RXFIFO_THx values
-__STATIC_INLINE void SPI_SetRXFIFOThreshold(SPI_HandleTypeDef *SPIx, uint32_t threshold) {
+__STATIC_FORCEINLINE void SPI_SetRXFIFOThreshold(SPI_HandleTypeDef *SPIx, uint32_t threshold) {
 	SPIx->Instance->CR2 &= ~SPI_CR2_FRXTH;
 	SPIx->Instance->CR2 |= threshold & SPI_CR2_FRXTH;
 }
@@ -200,8 +207,9 @@ __STATIC_FORCEINLINE uint32_t SPI_GetCRCTX(SPI_HandleTypeDef *SPIx) {
 // input:
 //   SPIx - pointer to the SPI port handle
 // return: data value
+// note: the access width matters: a wider access pops two frames from the RX FIFO (data packing)
 __STATIC_FORCEINLINE uint8_t SPI_DataRead8(SPI_HandleTypeDef *SPIx) {
-	return (uint8_t)(SPIx->Instance->DR);
+	return *((__IO uint8_t *)&SPIx->Instance->DR);
 }
 
 // Read 16-bit value from the SPI data register
@@ -209,13 +217,14 @@ __STATIC_FORCEINLINE uint8_t SPI_DataRead8(SPI_HandleTypeDef *SPIx) {
 //   SPIx - pointer to the SPI port handle
 // return: data value
 __STATIC_FORCEINLINE uint16_t SPI_DataRead16(SPI_HandleTypeDef *SPIx) {
-	return (uint16_t)(SPIx->Instance->DR);
+	return SPI_DR16(SPIx);
 }
 
 // Write 8-bit value to the SPI data register
 // input:
 //   SPIx - pointer to the SPI port handle
 //   data - data to write
+// note: the access width matters: a wider access pushes two frames to the TX FIFO (data packing)
 __STATIC_FORCEINLINE void SPI_DataWrite8(SPI_HandleTypeDef *SPIx, uint8_t data) {
 	*((__IO uint8_t *)&SPIx->Instance->DR) = data;
 }
@@ -225,7 +234,7 @@ __STATIC_FORCEINLINE void SPI_DataWrite8(SPI_HandleTypeDef *SPIx, uint8_t data) 
 //   SPIx - pointer to the SPI port handle
 //   data - data to write
 __STATIC_FORCEINLINE void SPI_DataWrite16(SPI_HandleTypeDef *SPIx, uint16_t data) {
-	SPIx->Instance->DR = data;
+	SPI_DR16(SPIx) = data;
 }
 
 // Get state of the SPI flag
